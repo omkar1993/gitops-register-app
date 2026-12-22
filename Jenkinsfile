@@ -1,19 +1,13 @@
+```groovy
 pipeline {
     agent {
         label 'Jenkins-Agent'
     }
 
-    tools {
-        jdk 'Java21'
-        maven 'Maven3'
-    }
-
     environment {
-        APP_NAME    = 'register-app-pipeline'
-        RELEASE     = '1.0.0'
-        DOCKER_USER = 'omkar1993'
-        IMAGE_NAME  = "${DOCKER_USER}/${APP_NAME}"
-        IMAGE_TAG   = "${RELEASE}-${BUILD_NUMBER}"
+        APP_NAME = 'register-app-pipeline'
+        IMAGE_TAG = "${params.IMAGE_TAG}"
+        GIT_REPO = 'https://github.com/omkar1993/gitops-register-app.git'
     }
 
     stages {
@@ -28,117 +22,52 @@ pipeline {
             steps {
                 git branch: 'main',
                     credentialsId: 'github',
-                    url: 'https://github.com/omkar1993/register-app.git'
+                    url: "${GIT_REPO}"
             }
         }
 
-        stage('Build Application') {
+        stage('Update Deployment Image Tag') {
             steps {
-                sh 'mvn clean package -DskipTests'
+                sh '''
+                    set -e
+
+                    echo "Before updating deployment.yaml:"
+                    cat deployment.yaml
+
+                    sed -i "s|image: .*register-app-pipeline.*|image: omkar1993/register-app-pipeline:${IMAGE_TAG}|g" deployment.yaml
+
+                    echo "After updating deployment.yaml:"
+                    cat deployment.yaml
+                '''
             }
         }
 
-        stage('Test Application') {
+        stage('Push Changed Deployment File to Git') {
             steps {
-                sh 'mvn test'
-            }
-        }
-
-        stage('SonarQube Analysis') {
-            steps {
-                withSonarQubeEnv(
-                    installationName: 'sonarqube-server',
-                    credentialsId: 'jenkins-sonarqube-token'
-                ) {
+                script {
                     sh '''
-                        mvn -B org.sonarsource.scanner.maven:sonar-maven-plugin:5.2.0.4988:sonar
+                        git config user.name "omkar.jerry"
+                        git config user.email "omkar.jerry@gmail.com"
+
+                        git add deployment.yaml
+
+                        if ! git diff --cached --quiet; then
+                            git commit -m "Updated Deployment Manifest - ${IMAGE_TAG}"
+                        else
+                            echo "No changes detected in deployment.yaml"
+                        fi
                     '''
-                }
-            }
-        }
 
-        /*
-        stage('Quality Gate') {
-            steps {
-                timeout(time: 5, unit: 'MINUTES') {
-                    script {
-                        def qg = waitForQualityGate(
-                            abortPipeline: false,
-                            credentialsId: 'jenkins-sonarqube-token'
+                    withCredentials([
+                        gitUsernamePassword(
+                            credentialsId: 'github',
+                            gitToolName: 'Default'
                         )
-
-                        echo "Quality Gate Status: ${qg.status}"
+                    ]) {
+                        sh '''
+                            git push origin HEAD:main
+                        '''
                     }
-                }
-            }
-        }
-        */
-
-        stage('Build & Push Docker Image') {
-            steps {
-                script {
-                    docker.withRegistry(
-                        'https://index.docker.io/v1/',
-                        'dockerhub'
-                    ) {
-                        def dockerImage = docker.build(
-                            "${IMAGE_NAME}:${IMAGE_TAG}"
-                        )
-
-                        dockerImage.push()
-                        dockerImage.push('latest')
-                    }
-                }
-            }
-        }
-
-        stage('Trivy Scan') {
-            steps {
-                script {
-                    sh """
-                        docker run --rm \
-                            -v /var/run/docker.sock:/var/run/docker.sock \
-                            aquasec/trivy:latest \
-                            image \
-                            ${IMAGE_NAME}:latest \
-                            --no-progress \
-                            --scanners vuln \
-                            --exit-code 0 \
-                            --severity HIGH,CRITICAL \
-                            --format table
-                    """
-                }
-            }
-        }
-
-        stage('Cleanup Artifacts') {
-            steps {
-                script {
-                    sh """
-                        docker rmi ${IMAGE_NAME}:${IMAGE_TAG} || true
-                        docker rmi ${IMAGE_NAME}:latest || true
-                    """
-                }
-            }
-        }
-
-        stage('Trigger CD Pipeline') {
-            steps {
-                withCredentials([
-                    usernamePassword(
-                        credentialsId: 'jenkins-cd-credentials',
-                        usernameVariable: 'CD_USER',
-                        passwordVariable: 'JENKINS_API_TOKEN'
-                    )
-                ]) {
-                    sh '''
-                        curl --fail --show-error --silent \
-                            --user "$CD_USER:$JENKINS_API_TOKEN" \
-                            --request POST \
-                            --header 'Content-Type: application/x-www-form-urlencoded' \
-                            --data-urlencode "IMAGE_TAG=$IMAGE_TAG" \
-                            'http://ec2-3-27-40-74.ap-southeast-2.compute.amazonaws.com:8080/job/gitops-register-app-cd/buildWithParameters?token=gitops-token'
-                    '''
                 }
             }
         }
@@ -146,15 +75,16 @@ pipeline {
 
     post {
         success {
-            echo 'Pipeline completed successfully!'
+            echo 'CD Pipeline completed successfully!'
         }
 
         failure {
-            echo 'Pipeline failed. Please check the console output.'
+            echo 'CD Pipeline failed. Please check the console output.'
         }
 
         always {
-            echo 'Jenkins pipeline execution completed.'
+            echo 'GitOps CD pipeline execution completed.'
         }
     }
 }
+```
