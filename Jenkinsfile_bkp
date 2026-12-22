@@ -13,7 +13,7 @@ pipeline {
 
         stage("Checkout from SCM") {
                steps {
-                   git branch: 'main', credentialsId: 'github', url: 'hhttps://github.com/omkar1993/gitops-register-app.git'
+                   git branch: 'main', credentialsId: 'github', url: 'https://github.com/omkar1993/gitops-register-app.git'
                }
         }
 
