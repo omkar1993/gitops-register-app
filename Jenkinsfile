@@ -59,7 +59,7 @@ pipeline {
 
                     withCredentials([
                         gitUsernamePassword(
-                            credentialsId: 'github',
+                            credentialsId: 'register-app-pipeline',
                             gitToolName: 'Default'
                         )
                     ]) {
