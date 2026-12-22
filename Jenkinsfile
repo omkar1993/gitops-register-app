@@ -20,7 +20,7 @@ pipeline {
         stage('Checkout from SCM') {
             steps {
                 git branch: 'main',
-                    credentialsId: 'github',
+                    credentialsId: 'register-app-pipeline',
                     url: "${GIT_REPO}"
             }
         }
